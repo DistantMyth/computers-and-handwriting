@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Computers and Handwriting | DistantMyth</title>
+<meta name="description" content="A research log on how computers write: fonts, RNNs, GANs, diffusion models, image generators, and the OCR that reads it all back.">
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #1f2328;
+    --muted: #59636e;
+    --accent: #0969da;
+    --border: #d1d9e0;
+    --code-bg: #f6f8fa;
+    --blockquote: #f0f3f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117;
+      --fg: #e6edf3;
+      --muted: #9198a1;
+      --accent: #4493f8;
+      --border: #30363d;
+      --code-bg: #161b22;
+      --blockquote: #161b22;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto;
+    max-width: 820px;
+    padding: 48px 24px 96px;
+    background: var(--bg);
+    color: var(--fg);
+    font: 17px/1.7 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  h1, h2, h3 { line-height: 1.3; font-weight: 600; }
+  h1 { font-size: 2.1em; margin-bottom: 4px; }
+  h2 { font-size: 1.45em; margin-top: 2.2em; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  h3 { font-size: 1.15em; margin-top: 1.6em; }
+  .meta { color: var(--muted); font-size: 0.9em; margin-bottom: 40px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code {
+    background: var(--code-bg);
+    padding: 2px 5px;
+    border-radius: 4px;
+    font-size: 0.88em;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 14px 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .caption { color: var(--muted); font-size: 0.85em; margin: 0 0 18px; }
+  blockquote {
+    margin: 1.2em 0;
+    padding: 10px 18px;
+    background: var(--blockquote);
+    border-left: 4px solid var(--accent);
+    border-radius: 4px;
+  }
+  blockquote p { margin: 6px 0; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 14px 0 22px;
+    font-size: 0.92em;
+  }
+  th, td {
+    border: 1px solid var(--border);
+    padding: 7px 10px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th { background: var(--code-bg); font-weight: 600; }
+  .note { color: var(--muted); font-size: 0.85em; }
+  .hr { border: none; border-top: 1px solid var(--border); margin: 36px 0; }
+  ol.sources { font-size: 0.92em; }
+  ol.sources li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+
+<h1>Computers and Handwriting</h1>
+<p class="meta">DistantMyth &middot; August 12, 2026</p>
+
+<h2>1 Introduction</h2>
+<p>Somewhere in the middle of building <a href="https://github.com/DistantMyth/HandWrite" target="_blank" rel="noreferrer">HandWrite</a>, a tool that turns typed text into realistic handwritten documents, I hit the question this whole blog is about: how do you get a computer to <em>write by hand</em>?</p>
+<p>I started exploring the ways. You can cheat with fonts, you can sample strokes out of a neural network, you can try to make a GAN draw whole words, you can fine-tune a diffusion model, or you can just ask an image generator to "write" and watch it wander in it's own dreams, that atleast is true for those which can run on consumer hardware. Every approach has different trade-offs, and I wanted results, not opinions.</p>
+<p>So I ran actual tests on my machine machine (an i5-13450HX with 16 threads, 16&nbsp;GB RAM, and an RTX 4050(mobile) with 6&nbsp;GB VRAM), running on arch linux with nvidia's proprietary drivers, observed what happened, and wrote it all down here. Along the way I also decided to explore another related thing: whether anything can <em>read</em> the handwriting back, actually if you just use some mainstream AI like gemini which edit images, they give you very much readable outputs, but those look awfully like a font.I also included what I could not run (models that need multi-GPU training rigs or released checkpoints nobody shipped) is covered properly in writing instead.</p>
+
+<h2>2 Why handwriting is hard for computers</h2>
+<h3>2.1 The representation split: strokes vs. ink</h3>
+<p>Handwriting exists in two forms, and almost every method in this blog belongs to one of them.</p>
+<p><strong>Online</strong> handwriting is the pen's trajectory: a stream of (x, y) points plus pen-up/pen-down flags, often with timestamps. This is what a tablet, a stylus, or a smart whiteboard captures. It's basically a vector drawing. The Graves RNN I used generates this kind of data, and the output can be saved directly as SVG paths.</p>
+<p><strong>Offline</strong> handwriting is the ink on the page: a raster image of the strokes. This is what a scanner or a photo gives you. GANs and diffusion models work in this domain because they are image models, putting it simply, they don't generate handwriting, they generate the photo of a handwriting.</p>
+<p>The split matters because the two forms are not simply convertible. Converting online to offline is easy (just rasterize). Converting offline to online, recovering the stroke order from a flat image, is a research problem on its own and still an active one (<a href="https://arxiv.org/abs/2607.03422" target="_blank" rel="noreferrer">handwriting trajectory recovery with diffusion models, 2026</a>), the reverse of what we usually do.</p>
+<h3>2.2 Reading and writing are different problems</h3>
+<p>Generation is a motor skill: predict what the pen does next. Recognition is a visual skill: figure out what letters a scribble stands for. Humans do both effortlessly, and actually computers do one of them quite well too, we are also going to cover that.</p>
+
+<h2>3 Method 1: fonts (no ML at all)</h2>
+<p>The oldest trick is to not generate handwriting at all. Vector fonts have existed since <a href="https://en.wikipedia.org/wiki/Hershey_fonts" target="_blank" rel="noreferrer">Hershey's 1967 report "Calligraphy for Computers"</a>, written at the US Naval Weapons Laboratory. Hershey described letterforms as sequences of strokes, so his fonts can drive a plotter, a pen, or an engraver: actual handwriting-adjacent output from 1967, zero learning involved.</p>
+<p>Modern handwriting fonts (Caveat, Kaushan Script, Dancing Script, and hundreds more) are the same idea with decades of polish. Each character is an outline, and OpenType features like different letterforms depending on neighbors, which fakes cursive joining well enough to fool most people.</p>
+<h3>3.1 The test</h3>
+<p>I rendered the same sample paragraph with <a href="https://fonts.google.com/specimen/Caveat" target="_blank" rel="noreferrer">Caveat</a>, the font my tool uses as a fallback, and then asked two OCR engines to read it back (details in section 9):</p>
+<img src="assets/font_caveat.png" alt="Sample text rendered with the Caveat handwriting font">
+<p class="caption">The sample text as a Caveat font render, 42px, dark blue ink on white.</p>
+<p>Word accuracy with tesseract: <strong>89.2%</strong>. Caveat is the rare handwriting font that is also genuinely legible to OCR, because its letterforms stay fairly close to print shapes.</p>
+<h3>3.2 Pros and cons</h3>
+<table>
+  <tr><th>Pros</th><th>Cons</th></tr>
+  <tr>
+    <td>Instant. No model, no GPU, a few hundred KB of font file</td>
+    <td>Everyone gets the same handwriting. No style variation, no personality</td>
+  </tr>
+  <tr>
+    <td>Full Unicode coverage, any language the font ships</td>
+    <td>Cursive joining is faked with ligatures; the pen lifts and lands mechanically</td>
+  </tr>
+  <tr>
+    <td>Crisp vector output at any resolution, editable</td>
+    <td>No per-letter variation, so long documents look monotonous</td>
+  </tr>
+</table>
+<p>The verdict is not "fonts are bad". The verdict is "fonts are the baseline every ML method has to beat, and beating them on <em>legibility</em> is nearly impossible, because legibility is what fonts were designed for".</p>
+
+<h2>4 Method 2: RNNs</h2>
+<h3>4.1 Graves' MDN-LSTM (2013)</h3>
+<p>In 2013, <a href="https://arxiv.org/abs/1308.0850" target="_blank" rel="noreferrer">Alex Graves published "Generating Sequences With Recurrent Neural Networks"</a>, the paper that made handwriting generation an ML problem instead of a font problem. The architecture is a long short-term memory network that reads the text you want written, character by character, with an attention mechanism over those characters. At each step it predicts the next pen movement: a small horizontal/vertical offset and a pen-up/pen-down probability.</p>
+<p>The clever part is the output layer. Instead of predicting a single next point, the network outputs a mixture of probabilities citing where the pen could move next (20 of them in the model I used) over where the pen goes next, and you <em>sample</em> from that mixture. That sampling is where the handwriting's character comes from. It makes the output non-deterministic: the same sentence written twice comes out differently, like a real hand. A single scalar "bias" parameter controls how greedy(accurate) vs. wild(unique) the sampling is.</p>
+<p>Graves trained this on <a href="https://fki.tic.heia-fr.ch/databases/iam-handwriting-database" target="_blank" rel="noreferrer">IAM-OnDB</a>, the online (pen trajectory) version of the IAM handwriting database, and demonstrated both writing (text to strokes) and reading (strokes to text) with the same network. This is the model HandWrite and most open-source text-to-handwriting tools are built on.</p>
+<h3>4.2 The model I actually ran</h3>
+<p>I used Sean Vasquez's <a href="https://github.com/sjvasquez/handwriting-synthesis" target="_blank" rel="noreferrer">handwriting-synthesis</a> reimplementation of Graves' model, the same one HandWrite wraps. It ships 13 pretrained handwriting styles extracted from real IAM writers, a 44&nbsp;MB checkpoint, and per-line control over style and bias. The same architecture runs <a href="https://calligrapher.ai" target="_blank" rel="noreferrer">calligrapher.ai</a> entirely in the browser via WebAssembly, which is worth appreciating: a full stroke-sampling network on a webpage, no server, I actually could use it as it has it's source available on <a href="https://github.com/girkovarpa/calligrapher-ai" target="_blank" rel="noreferrer">Github</a>.</p>
+<h3>4.3 The tests</h3>
+<p>Model load took 3.6 seconds. Then it wrote 197 characters in 2.4 seconds on CPU: about <strong>82 chars/s</strong>, far faster than a human writes. Output is SVG paths, infinitely scalable, and easy to recolor, rotate, or wobble later. Same text, two runs, differed in ~10% of pixels: real variation, free.</p>
+<img src="assets/graves_default.png" alt="Sample text generated by the Graves RNN">
+<p class="caption">The same sample, written by the Graves RNN (style 9, bias 0.75).</p>
+<p>The 13 styles cover a range from neat print to loose cursive:</p>
+<img src="assets/graves_styles.png" alt="Four handwriting styles from the Graves RNN">
+<p class="caption">Styles 0, 4, 8 and 12 from the pretrained set, same text.</p>
+<p>The bias knob controls how bold the writing is. Low bias reproduces the style's average; high bias gets wild:</p>
+<img src="assets/graves_bias.png" alt="Bias variants from the Graves RNN">
+<p class="caption">Same style, biases 0.2, 0.5, 0.75 and 1.0.</p>
+<p>Then the part that matters for a real tool: OCR readability. tesseract read back <strong>18.9%</strong> of the words correctly. For comparison, here is real human handwriting from the same IAM data, reconstructed as strokes and rendered the same way:</p>
+<img src="assets/human_style9.png" alt="Real human handwriting from the IAM dataset, rendered as strokes">
+<p class="caption">Real handwriting: a writer from the IAM training data ("two-twenty carried, for him,"), rendered as stroke vectors.</p>
+<p>tesseract scored about 18% on that too. The RNN output is not bad at this; human handwriting is just also terrible at it. More on that in section 9.</p>
+<h3>4.4 Pros and cons</h3>
+<table>
+  <tr><th>Pros</th><th>Cons</th></tr>
+  <tr>
+    <td>True strokes with natural, non-deterministic variation</td>
+    <td>Limited alphabet. The pretrained model has no Q, X, Z in uppercase, no digits, and only ASCII punctuation. Anything else needs a fallback</td>
+  </tr>
+  <tr>
+    <td>Vector SVG output, trivially editable and resizable</td>
+    <td>English cursive only, trained on one dataset. No Chinese, Arabic, Devanagari, etc.</td>
+  </tr>
+  <tr>
+    <td>Fast on CPU (82 chars/s here), tiny model (44 MB)</td>
+    <td>Fixed set of 13 styles. It cannot imitate a user's handwriting from a few samples; that needs the newer methods</td>
+  </tr>
+  <tr>
+    <td>Autoregressive sampling gives free variation every run</td>
+    <td>High bias or short lines can produce unreadable scribbles</td>
+  </tr>
+</table>
+
+<h2>5 Method 3: everything after RNNs, still in stroke space</h2>
+<p>RNNs were not the end of the stroke-based line. Newer online-handwriting generators replace the LSTM with transformers or diffusion models while staying in the pen-trajectory domain:</p>
+<ul>
+  <li><strong>Write Like You</strong> (<a href="https://onlinelibrary.wiley.com/doi/10.1111/cgf.142621" target="_blank" rel="noreferrer">Published 2021</a>) formulates arbitrary-style online Chinese handwriting as a sequence-to-sequence problem with metric-based meta-learning, so a new writer's style can be imitated from a few strokes.</li>
+  <li><strong>DiffInk</strong> (<a href="https://arxiv.org/abs/2509.23624" target="_blank" rel="noreferrer">2025</a>) is a style-aware latent diffusion transformer for text-to-online-handwriting, generating whole stroke sequences with a diffusion backbone.</li>
+  <li><strong>CASHG</strong> (<a href="https://arxiv.org/abs/2604.02103" target="_blank" rel="noreferrer">2026</a>) does context-aware stylized online handwriting generation with transformer stacks.</li>
+</ul>
+<p>None of these ship easy-to-run pretrained checkpoints, and several need IAM or large proprietary stroke data, so I could not run them on this machine. Their pitch is the same in every case: more style fidelity than an LSTM, at the price of far more data and GPU-hours.</p>
+
+<h2>6 Method 4: GANs and the HWT family</h2>
+<p>GANs went the other direction, working on ink images instead of strokes. The landmark is <a href="https://arxiv.org/abs/2104.03964" target="_blank" rel="noreferrer">Handwriting Transformers (HWT), ICCV 2021</a>. HWT is a transformer-based generator trained with adversarial losses. It takes a handful of reference samples of a writer's style (around 15 character images) and synthesizes new words in that style, using self-attention over the style examples to capture both global writing habits and local letter quirks.</p>
+<p>Style mimicry from a few reference images is exactly what the stroke RNNs cannot do, and it made HWT a step change: unseen writers, unseen words, still convincing output. The official <a href="https://ankankbhunia-hwt.hf.space/" target="_blank" rel="noreferrer">Hugging Face demo</a> lets you try it with your own handwriting samples. The trade-offs are equally clear: it outputs raster images, not editable vectors; it needs per-writer reference images at generation time; and the official repo ships training code but no self-contained local checkpoint, so running it offline means training it, which needs the IAM dataset and a GPU rig. That is why HWT sits as a stub in HandWrite's model registry rather than a working backend.</p>
+<table>
+  <tr><th>Pros</th><th>Cons</th></tr>
+  <tr>
+    <td>Few-shot style imitation from reference handwriting</td>
+    <td>Raster output: editing a word after generation is painful</td>
+  </tr>
+  <tr>
+    <td>Strong style-content disentanglement, arbitrary text length</td>
+    <td>No released checkpoints; training on IAM requires significant compute</td>
+  </tr>
+  <tr>
+    <td>One generator handles unseen writers and words</td>
+    <td>Image models inherit resolution limits; large pages get expensive</td>
+  </tr>
+</table>
+
+<h2>7 Method 5: diffusion</h2>
+<p>Diffusion models currently hold the quality crown. The trajectory:</p>
+<ul>
+  <li><strong>Luhman &amp; Luhman</strong> (<a href="https://arxiv.org/abs/2011.06704" target="_blank" rel="noreferrer">2020</a>) were first to apply diffusion to online handwriting, generating strokes directly, one style only.</li>
+  <li><strong>ChiroDiff</strong> (<a href="https://arxiv.org/abs/2304.03785" target="_blank" rel="noreferrer">2023</a>) brought one-shot style transfer to online chirographic data with a conditional diffusion model, covering both English and Chinese.</li>
+  <li><strong>DiffusionPen</strong> (<a href="https://arxiv.org/abs/2409.06065" target="_blank" rel="noreferrer">2024</a>) went offline and few-shot: a latent diffusion model (a Stable Diffusion 1.5 fine-tune) conditioned on as few as five reference samples of a writer's style, with explicit disentanglement of style and content.</li>
+  <li><strong>One-DM</strong> (<a href="https://arxiv.org/abs/2409.04004" target="_blank" rel="noreferrer">ECCV 2024</a>) pushed it to one shot: a single reference sample is enough to imitate a calligraphic style, using a style-aware VAE(a specialized generative model that separates data features into content-related and style-related latent components) and character-level diffusion.</li>
+</ul>
+<p>DiffusionPen ships pretrained weights on Hugging Face: a 680&nbsp;MB Stable Diffusion 1.5 fine-tune plus small style-extractor models. SD 1.5 ran fine on my GPU (section 8). The released sampling code reads raw IAM word images from <code>./iam_data/words</code>, which the release does not ship. It does ship <code>saved_iam_data/train_word_IAM.pt</code>: the IAM words already processed the way the sampling path expects, resized to height 64 and padded to width 256. So the five reference words per writer that the model conditions on come straight out of the shipped data.</p>
+<p>On my GPU the models load in about six seconds from cache and peak at 1.11&nbsp;GB VRAM, well inside the 6&nbsp;GB budget. One word takes about 0.6 seconds at the release's 50 DDIM steps, so the 37-word sample paragraph renders in about 22 seconds. The conditioning works: the same word "text" with the same random seed, generated from five different writers' reference words, comes back in five visibly different hands.</p>
+<img src="assets/dp_styles_seed7.png" alt="The word text generated in five IAM writer styles, same seed">
+<p class="caption">"text", 50 DDIM steps, seed fixed; each column is a different writer's style from five reference words. Writer 12's references are below.</p>
+<img src="assets/dp_refs_style12.png" alt="Five real IAM words used as style references for writer 12">
+<p class="caption">The five reference words for writer 12, straight out of the shipped IAM data.</p>
+<p>And the same text as full paragraphs in two hands:</p>
+<img src="assets/dp_paragraph_s12.png" alt="Sample paragraph in the style of IAM writer 12">
+<img src="assets/dp_paragraph_s50.png" alt="Sample paragraph in the style of IAM writer 50">
+<p class="caption">The blog's sample paragraph in the style of IAM writers 12 and 50, assembled word by word from 50-step samples, about 0.6&nbsp;s per word on the GPU.</p>
+<p>The legibility numbers are in section 9.2. Short version: tesseract read 5.4% of the words in the writer-12 paragraph and none in the writer-50 one, below the RNN and below real IAM handwriting in this blog's tests.There is another very real problem with the output, it generates different shades of what seems like page background shades, since we are generating the words (can be seen as faint ractangular boxes), we can tackle that via some external background remover but the readiblity of the characters is quite bad too.</p>
+<table>
+  <tr><th>Pros</th><th>Cons</th></tr>
+  <tr>
+    <td>Decent style fidelity, one-shot or few-shot imitation</td>
+    <td>Heavy: SD 1.5-class backbones need a real GPU (several GB VRAM) or slow CPU sampling</td>
+  </tr>
+  <tr>
+    <td>Diffusion handles long-range consistency better than sampling step-by-step</td>
+    <td>Raster output, and slower than an RNN at inference time</td>
+  </tr>
+  <tr>
+    <td>Some checkpoints are public (DiffusionPen)</td>
+    <td>Released weights run after some wrangling (section 7), but they expect IAM-style preprocessed data, not drop-in</td>
+  </tr>
+  <tr>
+    <td></td>
+    <td>The output contains artifacts and readiblity is quite bad.</td>
+  </tr>
+</table>
+
+<h2>8 Method 6: text-to-image generators</h2>
+<p>The naive idea everyone tries once: just prompt Stable Diffusion to write it. This fails, and it fails in a way that is itself the best explanation of why handwriting generation is hard.</p>
+<p>Diffusion image generators have no character-level control. They model "how text-ish images look", not letters. That is why rendering any text, not just cursive, has been a known weakness of these models since they appeared. The vocabulary of the model is pixels; the vocabulary of writing is letters and pen movements. Handwriting generation is a text-grounded motor task, and a generic text-to-image model simply does not contain that structure.</p>
+<h3>8.1 The test</h3>
+<p>I ran <a href="https://huggingface.co/stabilityai/sd-turbo" target="_blank" rel="noreferrer">SD-Turbo</a>, the 4-step distilled SD 1.5, on this machine's RTX 4050. This is honest to what the hardware can do: model load 8.7s from cache, then <strong>0.85 to 1.5 seconds per image</strong> at 512&times;768, peaking at 3.57&nbsp;GB VRAM, well inside the 6&nbsp;GB budget. I asked it to write our sample paragraph, three times, different seeds:</p>
+<img src="assets/sd_turbo_seed1.png" alt="SD-Turbo attempt at handwriting">
+<p class="caption">SD-Turbo, seed 1, prompt: "a photo of a handwritten note on lined notebook paper, the text reads 'the quick brown fox jumps over the lazy dog', blue ballpoint pen".</p>
+<p>It produced a lovely page of confident, meaningless scribble. tesseract found <strong>zero</strong> of the 37 words detected. It is not that the model is weak; it is doing exactly what it was trained to do. Writing legible words is a different objective.</p>
+<p>People patch this with scaffolding: ControlNet-style conditioning, glyph-aware models like <a href="https://arxiv.org/abs/2311.02151" target="_blank" rel="noreferrer">GlyphDraw</a> or <a href="https://arxiv.org/abs/2311.11559" target="_blank" rel="noreferrer">TextDiffuser</a>, or fully dedicated approaches like <a href="https://arxiv.org/abs/2508.03256" target="_blank" rel="noreferrer">DiffBrush</a> for handwritten text lines. The lesson for this blog is: if you want a computer to write by hand, you condition on the text at a character or stroke level, or you get scribbles.</p>
+<table>
+  <tr><th>Pros</th><th>Cons</th></tr>
+  <tr>
+    <td>Instant on a consumer GPU (about 1s per image here)</td>
+    <td>No character control: output is illegible without extra scaffolding</td>
+  </tr>
+  <tr>
+    <td>Model is easy to get (2.6 GB fp16) and runs on 6 GB VRAM</td>
+    <td>Raster output, resolution-capped, expensive per page</td>
+  </tr>
+  <tr>
+    <td>Great at making the paper, the ink, the mood look real</td>
+    <td>Zero style control over the writing itself; prompt-only</td>
+  </tr>
+</table>
+
+<h2>9 Reading it back: the recognition test</h2>
+<p>Generation quality is half the story. The other half is whether the output can be read, by humans and by machines. Handwriting recognition is its own long history (HMMs, then CNNs, then <a href="https://arxiv.org/abs/2105.07511" target="_blank" rel="noreferrer">TrOCR</a> and multimodal LLMs), but I checked one number: how readable is each method's output? So I ran two OCR engines on the same 37-word sample from every method.</p>
+<h3>9.1 Method</h3>
+<p>I used <a href="https://github.com/tesseract-ocr/tesseract" target="_blank" rel="noreferrer">tesseract 5.5</a>, the classical open-source engine (LSTM-based since v4), and <a href="https://github.com/JaidedAI/EasyOCR" target="_blank" rel="noreferrer">EasyOCR</a>, a PyTorch-based engine. Each output was normalized to lowercase words and compared to the ground truth for word accuracy (same words in the same order) and word recall (same words, any order). The recall number matters for EasyOCR, because it often detects all the words but scrambles the reading order across lines.</p>
+<h3>9.2 Results</h3>
+<table>
+  <tr>
+    <th>Input</th>
+    <th>tesseract accuracy</th>
+    <th>tesseract recall</th>
+    <th>EasyOCR accuracy</th>
+    <th>EasyOCR recall</th>
+  </tr>
+  <tr><td>typed text (DejaVu)</td><td>100.0%</td><td>100.0%</td><td>18.9%</td><td>100.0%</td></tr>
+  <tr><td>Caveat handwriting font</td><td>89.2%</td><td>89.2%</td><td>5.4%</td><td>86.5%</td></tr>
+  <tr><td>Graves RNN (bias 0.75)</td><td>18.9%</td><td>43.2%</td><td>0.0%</td><td>40.5%</td></tr>
+  <tr><td>Graves RNN (bias 1.0)</td><td>45.9%</td><td>45.9%</td><td>10.8%</td><td>21.6%</td></tr>
+  <tr><td>real handwriting (IAM styles)</td><td>18.2%</td><td>18.2%</td><td>not run</td><td>not run</td></tr>
+  <tr><td>DiffusionPen (writer 12)</td><td>5.4%</td><td>10.8%</td><td>0.0%</td><td>8.1%</td></tr>
+  <tr><td>DiffusionPen (writer 50)</td><td>0.0%</td><td>8.1%</td><td>0.0%</td><td>8.1%</td></tr>
+  <tr><td>SD-Turbo "handwriting"</td><td>0.0%</td><td>0.0%</td><td>not run</td><td>not run</td></tr>
+</table>
+<img src="assets/ocr_accuracy.png" alt="Bar chart of tesseract word accuracy per method">
+<p class="caption">tesseract word accuracy, same 37-word sample for each method.</p>
+<p class="note">Caveats: single sample per method, so these are noisy; the bias-1.0 RNN sample scoring higher than bias-0.75 is probably luck, and re-running would move the numbers a few points either way. The real-handwriting row comes from three short IAM-derived snippets (11 words total), which is why its recall equals its accuracy. The DiffusionPen rows are the two paragraphs from section 7, one sample per writer style, rendered at a 64-pixel line height; upscaling the images did not change the numbers materially.</p>
+<h3>9.3 What this says</h3>
+<p>Three observations. First, a well-made handwriting font beats every neural method on OCR legibility, because fonts were engineered to be readable. Second, the RNN-generated strokes land in the same readability band as real human handwriting: both sit around 18-20% for tesseract. That is not a failure of generation, it is the nature of cursive. DiffusionPen lands below both, at 0-5%: the style-conditioned diffusion output was harder for tesseract than the RNN's in this test. Third, EasyOCR's behavior is a nice demonstration of why "accuracy" is only half the picture: it detects most words of the font-based sample (86.5% recall) but reports them in a jumbled order.</p>
+
+<h2>10 How HandWrite actually does it</h2>
+<p>Back to my own tool. HandWrite's backend is FastAPI; the frontend is React. The design decisions came straight out of the trade-offs above.</p>
+<h3>10.1 The model</h3>
+<p>HandWrite generates strokes with the Graves RNN (the sjvasquez reimplementation, wrapped behind a small model interface), using its 13 pretrained styles and a bias parameter for natural variation. Each line is written as an SVG path and rasterized with cairosvg, then composited onto the paper background. A 44&nbsp;MB checkpoint, CPU-only inference, no GPU required: that is the whole selling point of an RNN in a stack where GANs and diffusion models need hardware.</p>
+<h3>10.2 The character-coverage problem</h3>
+<p>This is the part the papers never mention. The RNN's alphabet is small: no uppercase Q, X, Z, no digits, almost no punctuation. A text-to-handwriting tool that silently mangles "HELLO, 123" is useless, so the backend classifies every character as model-supported or not, splits lines into alternating chunks, renders supported chunks with the network and unsupported chunks with the Caveat handwriting font at a matched size, then stitches them together with word-boundary-aware spacing. Digits and punctuation come out visually consistent with the surrounding strokes because both are rendered at the same x-height and baseline. It is a pragmatic hack, and it works.</p>
+<h3>10.3 The imperfections engine</h3>
+<p>Perfectly clean neural strokes look fake, so HandWrite layers on per-scanline stroke wobble, pen-pressure alpha modulation, slant shear, random strikethroughs, localized ink smudging, and bleed-through from the reverse side of the paper. These are deliberately cheap image operations rather than learned effects: wobble is per-scanline displacement, smudge is a localized Gaussian blur, pressure is alpha variation. Cheap matters, because generation has to stay interactive.</p>
+<h3>10.4 Layout and pagination</h3>
+<p>Text is wrapped to lines, measured, and flowed onto A4-sized pages with configurable margins, line spacing (0.1x to 3.0x), word spacing, line-start randomness, per-line and per-word inclination, and a global page rotation of up to 15 degrees. Long documents paginate automatically. Everything is deterministic from the layout config, so previews match exports.</p>
+<h3>10.5 The plumbing</h3>
+<p>Generation runs through a background queue with WebSocket progress events (model loading, per-line progress, post-processing), so a 5-page document doesn't freeze the UI. Sessions isolate users' papers and outputs, with automatic cleanup. Export is PNG per page, a ZIP of all pages, or a multi-page PDF via reportlab.</p>
+<h3>10.6 What I would change after these tests</h3>
+<p>The experiments confirmed the RNN choice for HandWrite: nothing else on this list gives editable vector strokes, natural variation, and CPU speed in one package. But the OCR numbers are a reminder that "realistic" and "readable" pull in opposite directions. The imperfections engine makes output look more human and measurably less OCR-friendly, which is usually what you want for a handwriting tool, but it is a trade, and it deserves to be a conscious one.</p>
+
+<h2>12 Comparison</h2>
+<table>
+  <tr>
+    <th>Method</th>
+    <th>Output</th>
+    <th>Model size</th>
+    <th>Speed on this machine</th>
+    <th>Style control</th>
+    <th>OCR (tesseract)</th>
+  </tr>
+  <tr><td>Handwriting font (Caveat)</td><td>vector</td><td>0.4 MB</td><td>instant</td><td>one fixed style</td><td>89.2%</td></tr>
+  <tr><td>Graves RNN</td><td>vector strokes</td><td>44 MB</td><td>82 chars/s, CPU</td><td>13 styles + bias</td><td>18.9%</td></tr>
+  <tr><td>HWT (GAN/transformer)</td><td>raster</td><td>no ckpt</td><td>n/a (needs training)</td><td>few-shot refs</td><td>n/a</td></tr>
+  <tr><td>DiffusionPen</td><td>raster</td><td>680 MB ckpt</td><td>0.6 s/word, GPU, 1.1 GB VRAM</td><td>5-shot refs</td><td>0-5.4%</td></tr>
+  <tr><td>One-DM</td><td>raster</td><td>no ckpt</td><td>n/a (needs training)</td><td>1-shot ref</td><td>n/a</td></tr>
+  <tr><td>SD-Turbo (T2I)</td><td>raster</td><td>2.6 GB fp16</td><td>~1 s/image, GPU</td><td>prompt only</td><td>0.0%</td></tr>
+</table>
+
+<h2>13 Conclusion</h2>
+<p>There is no free lunch, but the trade-offs are now measurable. Fonts win on legibility and lose on humanity. RNNs win on being cheap, vector, and variable, and lose on style imitation. GANs and diffusion win on style fidelity and lose on deployability, weights, and compute. Generic image generators are a dead end for writing and a fantastic reminder of why text conditioning matters.</p>
+<p>For a tool like HandWrite, the RNN was the right call, and the experiments explain exactly why: CPU-only inference, editable vector output, free variation, and a tiny footprint, with the character coverage patched by a well-chosen fallback font and the realism finished by deliberate imperfections. When usable checkpoints for the diffusion-based style imitators ship, the registry is waiting.</p>
+<p>And if you take one number away from this blog, make it this: the RNN's output is about as readable to OCR as real human handwriting, which is to say, not very. Generation quality and readability are different axes, and conflating them is the fastest way to build the wrong tool.</p>
+
+<hr class="hr">
+
+<h2>14 Sources</h2>
+<ol class="sources">
+  <li>Alex Graves, "Generating Sequences With Recurrent Neural Networks", 2013. <a href="https://arxiv.org/abs/1308.0850" target="_blank" rel="noreferrer">arxiv.org/abs/1308.0850</a></li>
+  <li>Sean Vasquez, handwriting-synthesis (Graves RNN reimplementation used in the tests). <a href="https://github.com/sjvasquez/handwriting-synthesis" target="_blank" rel="noreferrer">github.com/sjvasquez/handwriting-synthesis</a></li>
+  <li>"Handwriting Trajectory Recovery with Diffusion Models", 2026. <a href="https://arxiv.org/abs/2607.03422" target="_blank" rel="noreferrer">arxiv.org/abs/2607.03422</a></li>
+  <li>IAM Handwriting Database (657 writers, 1,539 pages). <a href="https://fki.tic.heia-fr.ch/databases/iam-handwriting-database" target="_blank" rel="noreferrer">fki.tic.heia-fr.ch</a></li>
+  <li>A. V. Hershey, "Calligraphy for Computers", US Naval Weapons Laboratory, 1967. <a href="https://en.wikipedia.org/wiki/Hershey_fonts" target="_blank" rel="noreferrer">Hershey fonts (Wikipedia)</a></li>
+  <li>Bhunia et al., "Handwriting Transformers", ICCV 2021. <a href="https://arxiv.org/abs/2104.03964" target="_blank" rel="noreferrer">arxiv.org/abs/2104.03964</a></li>
+  <li>Nie et al., "DiffusionPen: Towards Controlling the Style of Handwritten Text Generation", 2024. <a href="https://arxiv.org/abs/2409.06065" target="_blank" rel="noreferrer">arxiv.org/abs/2409.06065</a></li>
+  <li>Dai et al., "One-DM: One-Shot Diffusion Mimicker for Handwritten Text Generation", ECCV 2024. <a href="https://arxiv.org/abs/2409.04004" target="_blank" rel="noreferrer">arxiv.org/abs/2409.04004</a></li>
+  <li>Das et al., "ChiroDiff: Modelling chirographic data with Diffusion Models", 2023. <a href="https://arxiv.org/abs/2304.03785" target="_blank" rel="noreferrer">arxiv.org/abs/2304.03785</a></li>
+  <li>Luhman &amp; Luhman, "Diffusion models for Handwriting Generation", 2020. <a href="https://arxiv.org/abs/2011.06704" target="_blank" rel="noreferrer">arxiv.org/abs/2011.06704</a></li>
+  <li>Yang et al., "Reading and Writing: Discriminative and Generative Modeling for Self-Supervised Text Recognition" (DiG), 2022. <a href="https://arxiv.org/abs/2207.00193" target="_blank" rel="noreferrer">arxiv.org/abs/2207.00193</a></li>
+  <li>Li et al., "TrOCR: Transformer-based Optical Character Recognition with Pre-trained Models", 2021. <a href="https://arxiv.org/abs/2105.07511" target="_blank" rel="noreferrer">arxiv.org/abs/2105.07511</a></li>
+  <li>"Quo Vadis Handwritten Text Generation for Handwritten Text Recognition?", 2025. <a href="https://arxiv.org/abs/2508.09936" target="_blank" rel="noreferrer">arxiv.org/abs/2508.09936</a></li>
+  <li>Diaz et al., "A survey of handwriting synthesis from 2019 to 2024", Pattern Recognition, 2025. <a href="https://www.sciencedirect.com/science/article/pii/S0031320325000172" target="_blank" rel="noreferrer">sciencedirect.com</a></li>
+  <li>"Telling Human and Machine Handwriting Apart", 2026. <a href="https://arxiv.org/abs/2601.11700" target="_blank" rel="noreferrer">arxiv.org/abs/2601.11700</a></li>
+  <li>"DocDjinn: Controllable Synthetic Document Generation with VLMs and Handwriting Diffusion", 2026. <a href="https://arxiv.org/abs/2602.21824" target="_blank" rel="noreferrer">arxiv.org/abs/2602.21824</a></li>
+  <li>"DiffBrush: Diffusion Brush for Handwritten Text-Line Generation", 2025. <a href="https://arxiv.org/abs/2508.03256" target="_blank" rel="noreferrer">arxiv.org/abs/2508.03256</a></li>
+  <li>Pan et al., "DiffInk: Glyph- and Style-Aware Latent Diffusion Transformer for Text to Online Handwriting Generation", 2025. <a href="https://arxiv.org/abs/2509.23624" target="_blank" rel="noreferrer">arxiv.org/abs/2509.23624</a></li>
+  <li>CASHG: "Context-Aware Stylized Online Handwriting Generation", 2026. <a href="https://arxiv.org/abs/2604.02103" target="_blank" rel="noreferrer">arxiv.org/abs/2604.02103</a></li>
+  <li>stabilityai/sd-turbo (model used for the image-generator test). <a href="https://huggingface.co/stabilityai/sd-turbo" target="_blank" rel="noreferrer">huggingface.co/stabilityai/sd-turbo</a></li>
+  <li>DiffusionPen released weights. <a href="https://huggingface.co/konnik/DiffusionPen" target="_blank" rel="noreferrer">huggingface.co/konnik/DiffusionPen</a></li>
+  <li>DiffusionPen repository (koninik/DiffusionPen). <a href="https://github.com/koninik/DiffusionPen" target="_blank" rel="noreferrer">github.com/koninik/DiffusionPen</a></li>
+  <li>tesseract OCR. <a href="https://github.com/tesseract-ocr/tesseract" target="_blank" rel="noreferrer">github.com/tesseract-ocr/tesseract</a></li>
+  <li>EasyOCR. <a href="https://github.com/JaidedAI/EasyOCR" target="_blank" rel="noreferrer">github.com/JaidedAI/EasyOCR</a></li>
+  <li>calligrapher.ai (Graves-architecture RNN running client-side in the browser). <a href="https://calligrapher.ai" target="_blank" rel="noreferrer">calligrapher.ai</a></li>
+  <li>DistantMyth, HandWrite (the tool that motivated this blog). <a href="https://github.com/DistantMyth/HandWrite" target="_blank" rel="noreferrer">github.com/DistantMyth/HandWrite</a></li>
+  <li>GlyphDraw. <a href="https://arxiv.org/abs/2311.02151" target="_blank" rel="noreferrer">arxiv.org/abs/2311.02151</a></li>
+  <li>TextDiffuser. <a href="https://arxiv.org/abs/2311.11559" target="_blank" rel="noreferrer">arxiv.org/abs/2311.11559</a></li>
+</ol>
+
+</body>
+</html>
