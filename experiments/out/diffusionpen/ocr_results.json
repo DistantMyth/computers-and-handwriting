@@ -1,0 +1,26 @@
+{
+  "diffusionpen_paragraph_s12": {
+    "tesseract": {
+      "text": "Tuw guudk browa fox jumes o0~ e lazg\ndog anat 1 ans Ao o mioros . BauchomRng\n1D @ com Funous shaeam 0\u00a7 shookas . wok\nA scredar Lo Moy 3 ~ WA weakes '\\,L Nosch\nf\u00e9\ufb02\u2018 Coupadars 40 \\2ad and O O ke b\nhoid .",
+      "word_acc": 0.054,
+      "word_recall": 0.108
+    },
+    "easyocr": {
+      "text": "Tle_ broww fox juups OUO 4le axa LS to (le G0x5 Huucluc {0 A Cow Hluoclo shael  00 shookoo uot discele lelte J ~ wlicl nakeo ; 4 Lara 6r cowp~~Lea > +o Lead aud *ne bb hacd qck Ia24 aoa Kva",
+      "word_acc": 0.0,
+      "word_recall": 0.081
+    }
+  },
+  "diffusionpen_paragraph_s50": {
+    "tesseract": {
+      "text": "R 7{4,{0/( Broin fca (JlLMFS ol MHu &l(j d@d\nel UMS Jo HM nves \u2018 H/n/vwelu,mhuj ,5 q\no Fuows \u00a7lice o 3o laes ot\nUiserefe Lofers whick makes | f bodd for\nComputess o pond and |o wnke 8 Uand.",
+      "word_acc": 0.0,
+      "word_recall": 0.081
+    },
+    "easyocr": {
+      "text": "Th Broun |a (jups ow/ H Bacy abd 1Us do tu ves Hlandwn i5 a Cow Hiusow &lce ako mo+ (iseik Cekkers wlucl makes i t Botd %r COM ~o Nad and |o wnle 6y MAand . quck dex hu] aeo 'pules",
+      "word_acc": 0.0,
+      "word_recall": 0.081
+    }
+  }
+}

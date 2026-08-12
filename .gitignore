@@ -1,2 +1,14 @@
-experiments/
+# Freebuff app database
 .freebuff/
+
+# Large models, model data, and caches inside experiments
+experiments/hf_cache/
+experiments/graves-checkpoints/
+experiments/DiffusionPen/.git/
+experiments/DiffusionPen/.cache/
+experiments/DiffusionPen/diffusionpen_iam_model_path/
+experiments/DiffusionPen/saved_iam_data/
+experiments/DiffusionPen/style_models/
+
+# Python bytecode
+**/__pycache__/

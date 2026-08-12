@@ -1,0 +1,50 @@
+{
+  "graves_default": {
+    "tesseract": {
+      "text": "The quick-benn fov jumps over\u201d the ey dog. ard, runs %o thediver.\nHarnawinitivy (s @ cantiruaos Stream of stokes, it disceche letrs,\n which makes it e for compus 1o read ae o wrik by hard",
+      "word_acc": 0.189,
+      "word_recall": 0.432
+    },
+    "easyocr": {
+      "text": "Te bohn fov jumps IveC Yhe lay dog_ard runs % teriver . Handwrtinyis a Cintiuos Stream % stokes;ndt distrk = Which makes it hard Jr cmpuks to read_and b wrik by hand quick _ Ietlkers;",
+      "word_acc": 0.0,
+      "word_recall": 0.405
+    }
+  },
+  "graves_bias1.0": {
+    "tesseract": {
+      "text": "The qict- bown fa jumps over the. by dog. and. runs fo the river\nHardpriting S 2 Contiruons Shewm. of: stiokes, not guscrcie lees;\nwhivh makeo it bl for computes o read and to wrike by han.",
+      "word_acc": 0.459,
+      "word_recall": 0.459
+    },
+    "easyocr": {
+      "text": "The qicb brwn foy jumps Gver Tne lazy dog amdruns t terive #rdinnting iS Q (otinUMs Stcarn W Stakobznot discrtk leles Whith makwd it hmd {or (mpukc to reid ad t wrik bt hard:",
+      "word_acc": 0.108,
+      "word_recall": 0.216
+    }
+  },
+  "font_caveat": {
+    "tesseract": {
+      "text": "The quick brown fox jumps over the lazy dog and runs to the river.\nHondwriting is a continuous stream of ctrokes, mot discrete lefters,\nwhich makes it hard for computers to read and to write by hand.",
+      "word_acc": 0.892,
+      "word_recall": 0.892
+    },
+    "easyocr": {
+      "text": "The brown fox jumbs over the ahd runs to the river. Handwriting is a continuous stream of strokes, not diccrete letters; which makes it hard for combuters to read and to write by hand. quick lazv dog",
+      "word_acc": 0.054,
+      "word_recall": 0.865
+    }
+  },
+  "font_typed": {
+    "tesseract": {
+      "text": "The quick brown fox jumps over the lazy dog and runs to the river.\nHandwriting is a continuous stream of strokes, not discrete letters,\nwhich makes it hard for computers to read and to write by hand.",
+      "word_acc": 1.0,
+      "word_recall": 1.0
+    },
+    "easyocr": {
+      "text": "The quick brown fox jumps over the dog and runs to the river: Handwriting is a continuous stream of strokes, not discrete letters, which makes it hard for computers to read and to write by hand. lazy",
+      "word_acc": 0.189,
+      "word_recall": 1.0
+    }
+  }
+}
